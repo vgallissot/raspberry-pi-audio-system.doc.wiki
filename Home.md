@@ -1,6 +1,6 @@
-What: doc to play sound on PI  
-How: via Bluetooth + PulseAudio  
-Aim: Synced Multi-room Audio receiver/issuer that works with as many equipment as possible  
+**What**: doc to play sound on PI  
+**How**: via Bluetooth + PulseAudio  
+**Aim**: Synced Multi-room Audio receiver/issuer that works with as many equipment as possible  
 
 This documentation aims people who got lost trying to make audio stuff with raspberry PI.  
 A lot of internet docs about PI & audio are deprecated because of old PI or old Operating System.  
