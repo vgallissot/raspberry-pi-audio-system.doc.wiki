@@ -1,3 +1,4 @@
+# HifiBerry AMP+
 I use Hifiberry AMP+ card to enjoy a really good sound.  
 The integrated sound card is not so good but can be OK for a small extra sound device.
 
