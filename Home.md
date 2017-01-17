@@ -32,20 +32,41 @@ You just have to install it on a SD flash card:
 ### Configure Hifiberry AMP+ (optionnal)
 * [Go to the dedicated page](https://github.com/vgallissot/raspberry-pi-audio-system.doc/wiki/Amplifier)  
 
+### Force static names for wlan interfaces
+Whitelist wlan devices.
+````
+vim /lib/udev/rules.d/75-persistent-net-generator.rules
+8------------------------------------------------------------------------8
+- KERNEL!="ath*|msh*|ra*|sta*|ctc*|lcs*|hsi*", \
++ KERNEL!="ath*|wlan*[0-9]|msh*|ra*|sta*|ctc*|lcs*|hsi*", \
+8------------------------------------------------------------------------8
+````
+``/etc/udev/rules/70-persistent-net.rules`` file will be created after reboot containing fixed wlan names according to MAC addresses.  
+
 
 ### Disable default wireless and enable the dongle
+Unload the kernel module of raspberry3 wireless card
+````
+modprobe -r -v brcmfmac
+vim /etc/modprobe.d/raspi-blacklist.conf
+8------------------------------------------------------------------------8
+#wifi
+blacklist brcmfmac
+#blacklist brcmutil
+8------------------------------------------------------------------------8
+````
+
+Configure wlan0 which is now the only wlan card
 ````
 vim /etc/network/interfaces
 8------------------------------------------------------------------------8
+auto wlan0
+allow-hotplug wlan0
 iface wlan0 inet manual
-
-auto wlan1
-allow-hotplug wlan1
-iface wlan1 inet manual
     wpa-conf /etc/wpa_supplicant/wpa_supplicant.conf
 8------------------------------------------------------------------------8
 ````
-Edit wpa_supplicant.conf according to your WiFi specs.
+Edit wpa_supplicant.conf according to your WiFi specs.  
 
 Reboot and be ready
 ````
@@ -66,7 +87,7 @@ mplayer 02.\ I\ Fink\ U\ Freeky.mp3
 ``aplay -l`` should output only 1 card.
 
 
-### bluetooth support
+### Bluetooth support
 Install bluez + dependency to pulseaudio
 ````
 apt-get install -y pulseaudio-module-bluetooth bluez-tools
@@ -78,7 +99,6 @@ vim /etc/systemd/system/bluetooth.target.wants/bluetooth.service
 8------------------------------------------------------------------------8
     - ExecStart=/usr/lib/bluetooth/bluetoothd
     + ExecStart=/usr/lib/bluetooth/bluetoothd --noplugin=sap
-    + ExecStartPost=/bin/hciconfig hci0 up
 8------------------------------------------------------------------------8
 ````
 
@@ -156,9 +176,9 @@ resample-method = ffmpeg
 enable-remixing = no
 enable-lfe-remixing = no
 
-default-sample-format = float32ne
-default-sample-rate = 192000
-alternate-sample-rate = 176000
+default-sample-format = s32le
+default-sample-rate = 44100
+alternate-sample-rate = 48000
 default-sample-channels = 2
 8------------------------------------------------------------------------8
 
@@ -196,13 +216,106 @@ Attempting to connect to 00:12:34:56:78:90
 Connection successful
 ````
 
+### Notification sounds
+Play some sounds when:
+* PI starts
+* PI shuts down
+* Bluetooth device connects
+* Bluetooth device disconnects
+
+#### Sounds
+scp some **short** samples to PI.  
+I used ``/usr/local/share/sounds/`` dir.  
+I force a lower volume to avoid unwanted_crazy_loud notifications.  
+
+#### Udev triggered script
+I ran ``udevadm monitor --environment`` to monitor udev and kernel events.  
+
+````
+vim /usr/local/bin/bluetooth-udev
+8------------------------------------------------------------------------8
+#!/bin/bash
+# This script will play sound depending of event
+
+NORMAL_SOUND_LEVEL=$(/usr/bin/amixer get Master | awk '$0~/%/{print $5}' |head -1 | tr -d '[]')
+NOTIFICATION_SOUND_LEVEL=55%
+
+# Reduce sound
+/usr/bin/amixer sset 'Master' -- ${NOTIFICATION_SOUND_LEVEL}
+
+# Trigger correct sound for each situation
+if [ "$1" == 'device' ]
+then
+    case $ACTION in
+        add)  # when device connects
+            /usr/bin/mplayer --really-quiet /usr/local/share/sounds/portal/Hello.ogg
+        ;;
+        remove)  # when device disconnects
+            /usr/bin/mplayer --really-quiet /usr/local/share/sounds/portal/Goodbye.ogg
+        ;;
+        *)  # unknown action of device
+            /usr/bin/mplayer --really-quiet /usr/local/share/sounds/portal/Who_are_you.ogg
+        ;;
+    esac
+elif [ "$1" == 'card' ]
+then
+    case $ACTION in
+        add)  # when card is activated
+            /usr/bin/mplayer --really-quiet /usr/local/share/sounds/portal/Activated.ogg
+        ;;
+        remove)  # when card is desactivated
+            /usr/bin/mplayer --really-quiet /usr/local/share/sounds/portal/Shutting_down.ogg
+        ;;
+        *)   # unknown action of card
+            /usr/bin/mplayer --really-quiet /usr/local/share/sounds/portal/Space.ogg
+        ;;
+    esac
+fi
+
+# Put sound at its original level
+/usr/bin/amixer sset 'Master' -- ${NORMAL_SOUND_LEVEL}
+
+exit 0
+8------------------------------------------------------------------------8
+
+chmod +x /usr/local/bin/bluetooth-udev
+````
+
+#### Allow users to play sound
+Only members of 'pulse-access' group can connect to pulse audio daemon (therefore playing sound).  
+Allow root (udev will executes the script as root) to connect to pulseaudio
+````
+usermod -a -G pulse-access root
+````
+
+#### Add udev rule
+Trigger the script via some udev rules
+````
+vim /etc/udev/rules.d/99-custom-bluetooth.rules
+8------------------------------------------------------------------------8
+# Triggered when bluetooth card is enabled
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]*", RUN+="/usr/local/bin/bluetooth-udev card"
+
+# Triggered when bluetooth card is disabled
+ACTION=="remove", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]*", RUN+="/usr/local/bin/bluetooth-udev card"
+
+# Triggered when bluetooth device connects
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci0:[0-9]*", RUN+="/usr/local/bin/bluetooth-udev device"
+
+# Triggered when bluetooth device DISconnects
+ACTION=="remove", SUBSYSTEM=="bluetooth", KERNEL=="hci0:[0-9]*", RUN+="/usr/local/bin/bluetooth-udev device"
+8------------------------------------------------------------------------8
+````
+
+
+
 # Result
 At this point, you have:
 
 1. Autonomous system: just power it up and you can connect to it via bluetooth
 2. Audio is playing on raspi speakers with A2DP protocol
 3. Control volume/songs/everything with bluetooth device
-
+4. PI plays sample sounds when desired
 
 
 # Details on project
@@ -221,4 +334,5 @@ I tried several options and Bluetooth **really** is the best.
 ## Why PulseAudio?
 1. Already packaged for Linux
 2. It has **a lot** of modules to play with like bluetooth and RTP to stream audio over network
+
 
